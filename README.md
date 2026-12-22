@@ -2,7 +2,6 @@
 
 Sightline helps businesses understand how their websites appear across search engines and AI-powered answer platforms. Audit, optimize and monitor your visibility from one workspace.
 
-Built on the MIT-licensed [eGEOagents v2.5.4](https://github.com/mverab/eGEOagents) core engine, with epistemic-hygiene and safety patterns inspired by [notfair-plugin](https://github.com/nowork-studio/notfair-plugin).
 
 ## Architecture
 
