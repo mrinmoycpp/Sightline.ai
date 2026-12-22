@@ -1,0 +1,476 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  passwordHash    String
+  name            String
+  emailVerifiedAt DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  sessions        Session[]
+  memberships     Membership[]
+  invitations     Invitation[] @relation("InvitedBy")
+  sentInvitations Invitation[] @relation("Invitee")
+  activityLogs    ActivityLog[]
+  verificationTokens VerificationToken[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model VerificationToken {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String   // email_verify | password_reset
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, type])
+}
+
+model Organization {
+  id              String   @id @default(uuid())
+  name            String
+  slug            String   @unique
+  brandName       String?
+  brandColor      String?  @default("#0D6E52")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  memberships     Membership[]
+  websites        Website[]
+  invitations     Invitation[]
+  subscriptions   Subscription[]
+  audits          AuditRun[]
+  optimizations   OptimizationJob[]
+  batchJobs       BatchJob[]
+  competitors     Competitor[]
+  schemas         SchemaDocument[]
+  datasets        EvaluationDataset[]
+  evaluationRuns  EvaluationRun[]
+  monitoring      MonitoringWorkspace[]
+  collectorConfigs CollectorConfig[]
+  providerKeys    ProviderCredential[]
+  runtimeConfigs  RuntimeConfig[]
+  reports         Report[]
+  usageRecords    UsageRecord[]
+  activityLogs    ActivityLog[]
+  backgroundJobs  BackgroundJob[]
+}
+
+model Membership {
+  id             String       @id @default(uuid())
+  userId         String
+  organizationId String
+  role           String       @default("owner") // owner | admin | editor | viewer
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model Invitation {
+  id             String       @id @default(uuid())
+  organizationId String
+  email          String
+  role           String       @default("editor")
+  tokenHash      String       @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  invitedById    String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy      User         @relation("InvitedBy", fields: [invitedById], references: [id])
+  invitee        User?        @relation("Invitee", fields: [email], references: [email])
+  @@index([organizationId])
+}
+
+model ActivityLog {
+  id             String       @id @default(uuid())
+  organizationId String?
+  userId         String?
+  action         String
+  resource       String?
+  detail         Json?
+  createdAt      DateTime     @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  @@index([organizationId, createdAt])
+}
+
+model Website {
+  id             String       @id @default(uuid())
+  organizationId String
+  url            String
+  domain         String
+  name           String?
+  claimToken     String?      @unique
+  userId         String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  audits         AuditRun[]
+  batchJobs      BatchJob[]
+  @@unique([organizationId, domain])
+  @@index([organizationId])
+}
+
+model AuditRun {
+  id             String       @id @default(uuid())
+  organizationId String
+  websiteId      String?
+  url            String
+  kind           String       @default("free") // free | full | drift
+  status         String       @default("completed") // queued | running | completed | failed
+  scores         Json?
+  result         Json
+  claimToken     String?      @unique
+  userId         String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website        Website?     @relation(fields: [websiteId], references: [id], onDelete: SetNull)
+  pages          CrawledPage[]
+  findings       AuditFinding[]
+  optimizations  OptimizationJob[]
+  reports        Report[]
+  @@index([organizationId, createdAt])
+  @@index([claimToken])
+}
+
+model CrawledPage {
+  id        String   @id @default(uuid())
+  auditId   String
+  url       String
+  title     String?
+  status    Int?
+  data      Json
+  createdAt DateTime @default(now())
+  audit     AuditRun @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  @@index([auditId])
+}
+
+model AuditFinding {
+  id        String   @id @default(uuid())
+  auditId   String
+  code      String
+  severity  String
+  title     String
+  detail    Json
+  createdAt DateTime @default(now())
+  audit     AuditRun @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  @@index([auditId])
+}
+
+model DriftBaseline {
+  id             String   @id @default(uuid())
+  organizationId String
+  websiteId      String
+  auditId        String
+  snapshot       Json
+  createdAt      DateTime @default(now())
+  @@index([organizationId, websiteId])
+}
+
+model OptimizationJob {
+  id             String       @id @default(uuid())
+  organizationId String
+  auditId        String?
+  websiteId      String?
+  url            String
+  status         String       @default("completed") // queued | running | completed | failed | accepted | rejected
+  content        String
+  result         Json?
+  fidelityStatus String?
+  decision       String?      // accepted | rejected | pending
+  error          String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  audit          AuditRun?    @relation(fields: [auditId], references: [id], onDelete: SetNull)
+  versions       OptimizationVersion[]
+  @@index([organizationId, createdAt])
+}
+
+model OptimizationVersion {
+  id             String           @id @default(uuid())
+  optimizationId String
+  version        Int
+  content        String
+  provenance     String
+  createdAt      DateTime         @default(now())
+  optimization   OptimizationJob  @relation(fields: [optimizationId], references: [id], onDelete: Cascade)
+}
+
+model BatchJob {
+  id             String       @id @default(uuid())
+  organizationId String
+  websiteId      String?
+  urls           Json
+  status         String       @default("queued")
+  total          Int
+  completed      Int          @default(0)
+  results        Json?
+  error          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website        Website?     @relation(fields: [websiteId], references: [id], onDelete: SetNull)
+  @@index([organizationId])
+}
+
+model Competitor {
+  id             String       @id @default(uuid())
+  organizationId String
+  domain         String
+  url            String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  snapshots      CompetitorSnapshot[]
+  @@unique([organizationId, domain])
+}
+
+model CompetitorSnapshot {
+  id           String     @id @default(uuid())
+  competitorId String
+  result       Json
+  createdAt    DateTime   @default(now())
+  competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+  @@index([competitorId, createdAt])
+}
+
+model SchemaDocument {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  schemaType     String
+  document       Json
+  validation     Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId])
+}
+
+model EvaluationDataset {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  rows           Int
+  content        String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, name])
+}
+
+model EvaluationRun {
+  id             String       @id @default(uuid())
+  organizationId String
+  datasetName    String
+  kind           String       @default("evaluate") // evaluate | optimize_prompts
+  mode           String       @default("live") // live | mock
+  result         Json
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId, createdAt])
+}
+
+model MonitoringWorkspace {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  engineId       String
+  status         String       @default("active")
+  config         Json?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  signals        MonitoringSignal[]
+  decisions      MonitoringDecision[]
+  outcomes       MonitoringOutcome[]
+  observations   MonitoringObservation[]
+  @@index([organizationId])
+}
+
+model MonitoringSignal {
+  id          String               @id @default(uuid())
+  workspaceId String
+  fingerprint String
+  payload     Json
+  createdAt   DateTime             @default(now())
+  workspace   MonitoringWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, fingerprint])
+}
+
+model MonitoringObservation {
+  id          String               @id @default(uuid())
+  workspaceId String
+  collector   String
+  payload     Json
+  createdAt   DateTime             @default(now())
+  workspace   MonitoringWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, createdAt])
+}
+
+model MonitoringDecision {
+  id          String               @id @default(uuid())
+  workspaceId String
+  kind        String
+  payload     Json
+  createdAt   DateTime             @default(now())
+  workspace   MonitoringWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model MonitoringOutcome {
+  id          String               @id @default(uuid())
+  workspaceId String
+  ledgerId    String
+  status      String
+  note        String?
+  createdAt   DateTime             @default(now())
+  workspace   MonitoringWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, ledgerId])
+}
+
+model CollectorConfig {
+  id             String       @id @default(uuid())
+  organizationId String
+  collector      String
+  engine         String       @default("brave")
+  queries        Json         @default("[]")
+  urls           Json         @default("[]")
+  targetDomain   String?
+  dailyBudget    Int          @default(20)
+  fixtureMode    Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, collector])
+}
+
+model ProviderCredential {
+  id             String       @id @default(uuid())
+  organizationId String
+  provider       String
+  encrypted      String
+  masked         String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, provider])
+}
+
+model RuntimeConfig {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String       @default("python")
+  settings       Json         @default("{}")
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, name])
+}
+
+model Plan {
+  id            String   @id
+  name          String
+  priceInr      Int
+  limits        Json
+  stripeId      String?  @map("razorpay_plan_id")
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                String       @id @default(uuid())
+  organizationId    String
+  planId            String
+  status            String       @default("active") // active | trialing | past_due | canceled | incomplete
+  razorpaySubId     String?      @unique
+  razorpayCustomerId String?
+  currentPeriodEnd  DateTime?
+  cancelAtPeriodEnd Boolean      @default(false)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan              Plan         @relation(fields: [planId], references: [id])
+  payments          Payment[]
+  @@index([organizationId, status])
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  organizationId String
+  subscriptionId String?
+  razorpayOrderId String?      @unique
+  razorpayPaymentId String?    @unique
+  amount         Int
+  currency       String        @default("INR")
+  status         String        @default("created") // created | authorized | captured | failed | refunded
+  mode           String        @default("sandbox")
+  createdAt      DateTime      @default(now())
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+}
+
+model WebhookEvent {
+  id          String   @id @default(uuid())
+  eventId     String   @unique
+  type        String
+  payload     Json
+  processedAt DateTime @default(now())
+}
+
+model UsageRecord {
+  id             String       @id @default(uuid())
+  organizationId String
+  metric         String
+  period         String       // YYYY-MM
+  count          Int          @default(0)
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, metric, period])
+}
+
+model BackgroundJob {
+  id             String       @id @default(uuid())
+  organizationId String
+  type           String
+  status         String       @default("queued")
+  progress       Int          @default(0)
+  payload        Json
+  result         Json?
+  error          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId, status])
+}
+
+model Report {
+  id             String       @id @default(uuid())
+  organizationId String
+  auditId        String?
+  kind           String
+  format         String
+  filename       String
+  contentBase64  String
+  whiteLabel     Boolean      @default(false)
+  sizeBytes      Int
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  audit          AuditRun?    @relation(fields: [auditId], references: [id], onDelete: SetNull)
+  @@index([organizationId, createdAt])
+}
